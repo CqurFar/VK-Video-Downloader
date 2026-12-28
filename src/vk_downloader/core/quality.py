@@ -55,9 +55,10 @@ class QualitySelector:
         elif output_format == "mkv":
             audios = [t for t in audios if self._codec_is(t["codecs"], self.config.media.mkv_audio)]
         elif output_format in {"mp4", "m4a"}:
-            if compatible := [
+            compatible = [
                 t for t in audios if self._codec_is(t["codecs"], self.config.media.mp4_audio)
-            ]:
+            ]
+            if compatible:
                 audios = compatible
         audios = sorted(audios, key=lambda t: t["bandwidth"])
         if not audios:

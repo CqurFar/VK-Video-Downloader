@@ -12,14 +12,14 @@ dependencies = [
 vk-dl = "vk_downloader.__main__:main"
 
 [build-system]
-requires = ["hatchling"]
+requires = ["hatchling>=1.33"]
 build-backend = "hatchling.build"
 
 [dependency-groups]
 dev = [
-    "ruff>=0.16.4",
-    "pre-commit>=4.0",
-    "pytest>=8.0",
+    "ruff>=0.17.8",
+    "pre-commit>=4.7",
+    "pytest>=9.2",
 ]
 
 [tool.pytest.ini_options]
