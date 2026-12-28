@@ -1,6 +1,5 @@
 """Unit-тесты DashDownloader — чистые helpers без сети."""
 
-import tempfile
 from pathlib import Path
 
 from vk_downloader.download.dash_downloader import DashDownloader
@@ -14,18 +13,26 @@ def _dl():
 
 def test_media_headers():
     dl = _dl()
-    h = dl.media_headers("Mozilla/5.0", "https://vkvideo.ru/video-1_123", "https://cdn.example.com/seg.m4s")
+    h = dl.media_headers(
+        "Mozilla/5.0", "https://vkvideo.ru/video-1_123", "https://cdn.example.com/seg.m4s"
+    )
     assert h["User-Agent"] == "Mozilla/5.0"
     assert "cdn.example.com" in h["Referer"]
     assert "vkvideo.ru" in h["Origin"]
 
 
 def test_resolve_segment_url_number():
-    assert _dl().resolve_segment_url("https://cdn.example.com/", "seg-$Number$.m4s", number=5) == "https://cdn.example.com/seg-5.m4s"
+    assert (
+        _dl().resolve_segment_url("https://cdn.example.com/", "seg-$Number$.m4s", number=5)
+        == "https://cdn.example.com/seg-5.m4s"
+    )
 
 
 def test_resolve_segment_url_time():
-    assert _dl().resolve_segment_url("https://cdn.example.com/", "seg-$Time$.m4s", time_value=12345) == "https://cdn.example.com/seg-12345.m4s"
+    assert (
+        _dl().resolve_segment_url("https://cdn.example.com/", "seg-$Time$.m4s", time_value=12345)
+        == "https://cdn.example.com/seg-12345.m4s"
+    )
 
 
 def test_resolve_segment_url_empty():
@@ -34,13 +41,18 @@ def test_resolve_segment_url_empty():
 
 def test_resolve_segment_url_slash_normalization():
     # "\\/" → "/"
-    assert _dl().resolve_segment_url("https://cdn.example.com/", "a\\/b.m4s") == "https://cdn.example.com/a/b.m4s"
+    assert (
+        _dl().resolve_segment_url("https://cdn.example.com/", "a\\/b.m4s")
+        == "https://cdn.example.com/a/b.m4s"
+    )
 
 
 def test_segment_base_detected_priority():
     dl = _dl()
     track = {"url": "https://cdn.example.com/ondemand/abc/"}
-    base = dl.segment_base(track, "https://detected.example.com/path/", "https://example.com/manifest.mpd")
+    base = dl.segment_base(
+        track, "https://detected.example.com/path/", "https://example.com/manifest.mpd"
+    )
     assert base == "https://detected.example.com/path/"
 
 

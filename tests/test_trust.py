@@ -1,5 +1,7 @@
 """Trust boundary: VK host allowlist for input/MPD/segment URLs."""
 
+import pytest
+
 from vk_downloader.browser.media_browser import VKMediaBrowser
 from vk_downloader.core import urlutils
 from vk_downloader.core.errors import InvalidURLError
@@ -31,11 +33,8 @@ def test_validate_input_url():
         "https://vkvideo.ru/video_ext.php"
     )
     # чужой хост — отклоняется до любого сетевого вызова
-    try:
+    with pytest.raises(ValueError):
         urlutils.validate_input_url("https://evil.example.com/video-1_2")
-        assert False, "expected ValueError"
-    except ValueError:
-        pass
 
 
 def test_candidate_rejects_foreign_mpd():

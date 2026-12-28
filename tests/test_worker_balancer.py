@@ -9,9 +9,7 @@ def test_initial_clamped_to_bounds():
 
 
 def test_grow_after_success_streak():
-    balancer = WorkerBalancer(
-        initial=8, maximum=64, minimum=8, grow_after=3, step=4
-    )
+    balancer = WorkerBalancer(initial=8, maximum=64, minimum=8, grow_after=3, step=4)
     for _ in range(3):
         balancer.success()
     assert balancer.value == 12

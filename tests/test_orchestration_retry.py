@@ -28,13 +28,16 @@ def dl():
 
 def test_process_with_retry_non_retryable_no_retry(dl):
     """TypeError — программистская ошибка — не должна ретраиться."""
+
     async def fail_process(*a, **kw):
         raise TypeError("bad programming")
 
     dl.process_one = AsyncMock(side_effect=fail_process)
 
     async def run():
-        res = await dl._process_with_retry(MagicMock(), "https://vkvideo.ru/video-1_1", "best", "best", "mkv", 1, None)
+        res = await dl._process_with_retry(
+            MagicMock(), "https://vkvideo.ru/video-1_1", "best", "best", "mkv", 1, None
+        )
         return res
 
     res = asyncio.run(run())
@@ -50,7 +53,9 @@ def test_process_with_retry_quality_not_available_no_retry(dl):
     dl.process_one = AsyncMock(side_effect=fail_process)
 
     async def run():
-        return await dl._process_with_retry(MagicMock(), "https://vkvideo.ru/video-1_1", "best", "best", "mkv", 1, None)
+        return await dl._process_with_retry(
+            MagicMock(), "https://vkvideo.ru/video-1_1", "best", "best", "mkv", 1, None
+        )
 
     res = asyncio.run(run())
     assert res["status"] == "ERROR"
@@ -72,7 +77,9 @@ def test_process_with_retry_transient_retries(dl):
     dl.config.download.auto_retries = 3
 
     async def run():
-        return await dl._process_with_retry(MagicMock(), "https://vkvideo.ru/video-1_1", "best", "best", "mkv", 1, None)
+        return await dl._process_with_retry(
+            MagicMock(), "https://vkvideo.ru/video-1_1", "best", "best", "mkv", 1, None
+        )
 
     res = asyncio.run(run())
     assert res["status"] == "DONE"
@@ -84,7 +91,9 @@ def test_download_with_retry_non_retryable_breaks(dl):
     dl._materialize = AsyncMock(side_effect=TypeError("oops"))
 
     async def run():
-        return await dl._download_with_retry({}, "https://vkvideo.ru/video-1_1", "best", "best", "mkv", 1, None)
+        return await dl._download_with_retry(
+            {}, "https://vkvideo.ru/video-1_1", "best", "best", "mkv", 1, None
+        )
 
     res = asyncio.run(run())
     assert res["status"] == "ERROR"
@@ -93,7 +102,9 @@ def test_download_with_retry_non_retryable_breaks(dl):
 
 def test_extract_with_retry_non_retryable_returns_none_immediately(dl):
     """_extract_with_retry: QualityNotAvailableError — сразу None."""
-    dl.browser_helper.extract_playlist = AsyncMock(side_effect=QualityNotAvailableError("bad playlist"))
+    dl.browser_helper.extract_playlist = AsyncMock(
+        side_effect=QualityNotAvailableError("bad playlist")
+    )
 
     async def run():
         return await dl._extract_with_retry(MagicMock(), "https://vkvideo.ru/playlist/-1_1")

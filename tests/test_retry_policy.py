@@ -1,11 +1,9 @@
 """Тесты централизованной retry-политики."""
 
-import pytest
-
 from vk_downloader.core.errors import (
     FFmpegMergeError,
-    QualityNotAvailableError,
     MPDNotFoundError,
+    QualityNotAvailableError,
 )
 from vk_downloader.core.retry import RetryPolicy, is_retryable
 from vk_downloader.settings import Config

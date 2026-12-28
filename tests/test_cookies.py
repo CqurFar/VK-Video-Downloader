@@ -9,7 +9,9 @@ def test_filter_cookies_by_domain():
         {"name": "b", "value": "2", "domain": "vkvideo.ru", "path": "/"},
         {"name": "c", "value": "3", "domain": "evil.com", "path": "/"},
     ]
-    filtered = dl._filter_cookies(cookies, "https://vkvd123.okcdn.ru/video/seg.m4s", None, None, None)
+    filtered = dl._filter_cookies(
+        cookies, "https://vkvd123.okcdn.ru/video/seg.m4s", None, None, None
+    )
     names = {c["name"] for c in filtered}
     assert "a" in names
     assert "b" not in names  # vkvideo not suffix of okcdn host

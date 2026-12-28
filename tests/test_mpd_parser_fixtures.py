@@ -48,7 +48,8 @@ def test_segment_template_in_representation_overrides():
         '<SegmentTemplate media="adapt-$Number$.m4s" initialization="init.mp4" timescale="1000">'
         '<SegmentTimeline><S d="1000" r="1"/></SegmentTimeline></SegmentTemplate>'
         '<Representation id="1" height="720" bandwidth="1000" codecs="avc1.64001e">'
-        '<SegmentTemplate media="rep-$Number$.m4s"><SegmentTimeline><S d="500" r="2"/></SegmentTimeline></SegmentTemplate>'
+        '<SegmentTemplate media="rep-$Number$.m4s">'
+        '<SegmentTimeline><S d="500" r="2"/></SegmentTimeline></SegmentTemplate>'
         "<BaseURL>https://cdn.example.com/</BaseURL>"
         "</Representation></AdaptationSet></Period></MPD>"
     )
@@ -145,7 +146,8 @@ def test_skip_zero_duration():
         '<AdaptationSet mimeType="video/mp4">'
         '<Representation id="1" height="360" bandwidth="500" codecs="avc1.64001e">'
         "<BaseURL>https://cdn.example.com/</BaseURL>"
-        '<SegmentTemplate media="$Number$.m4s"><SegmentTimeline><S d="0"/><S d="1000"/></SegmentTimeline></SegmentTemplate>'
+        '<SegmentTemplate media="$Number$.m4s"><SegmentTimeline>'
+        '<S d="0"/><S d="1000"/></SegmentTimeline></SegmentTemplate>'
         "</Representation></AdaptationSet></Period></MPD>"
     )
     videos, _ = parse(xml)

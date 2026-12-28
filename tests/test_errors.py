@@ -3,10 +3,10 @@
 import pytest
 
 from vk_downloader.core.errors import (
-    VKDownloadError,
-    PlayerNotFoundError,
     MarionetteDisabledError,
     MPDNotFoundError,
+    PlayerNotFoundError,
+    VKDownloadError,
 )
 
 

@@ -5,7 +5,6 @@ import argparse
 import pytest
 
 from vk_downloader.core.downloader import VKMediaDownloader
-from vk_downloader.core.errors import QualityNotAvailableError
 from vk_downloader.settings import Config
 
 
@@ -74,7 +73,9 @@ def test_short_label(dl):
 
 
 def test_redact_mpd_masks_tokens(dl):
-    raw = '<BaseURL>https://cdn.example.com/seg.m4s?token=abc123&amp;sig=deadbeef&extra=xyz</BaseURL>'
+    raw = (
+        "<BaseURL>https://cdn.example.com/seg.m4s?token=abc123&amp;sig=deadbeef&extra=xyz</BaseURL>"
+    )
     redacted = dl._redact_mpd(raw)
     assert "abc123" not in redacted
     assert "deadbeef" not in redacted

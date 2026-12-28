@@ -1,6 +1,5 @@
 """Прямые тесты вынесенных urlutils — без зависимости от God Object."""
 
-
 from vk_downloader.core import urlutils
 from vk_downloader.settings import Config
 

@@ -36,9 +36,17 @@ def test_pipeline_producer_consumer_success(tmp_path):
     }
     # mock browser get_mpd to return fake_data
     dl.browser_helper.get_mpd = AsyncMock(return_value=fake_data)
+
     # mock _download_with_retry to return DONE
     async def fake_retry(data, url, vq, aq, fmt, idx, folder, browser=None, **_kw):
-        return {"index": idx, "url": url, "title": f"title{idx}", "folder": folder or "", "status": "DONE", "reason": ""}
+        return {
+            "index": idx,
+            "url": url,
+            "title": f"title{idx}",
+            "folder": folder or "",
+            "status": "DONE",
+            "reason": "",
+        }
 
     dl._download_with_retry = fake_retry
     outcomes = {}
@@ -70,7 +78,14 @@ def test_pipeline_producer_error_becomes_outcome():
 
     dl.browser_helper.get_mpd = AsyncMock(side_effect=get_mpd_side)
     dl._download_with_retry = AsyncMock(
-        return_value={"index": 1, "url": "x", "title": "t", "folder": "", "status": "DONE", "reason": ""}
+        return_value={
+            "index": 1,
+            "url": "x",
+            "title": "t",
+            "folder": "",
+            "status": "DONE",
+            "reason": "",
+        }
     )
     outcomes = {}
     links = ["https://vkvideo.ru/video-1_1", "https://vkvideo.ru/video-1_2"]
@@ -104,11 +119,12 @@ def test_pipeline_stale_mpd_retry_uses_same_data(monkeypatch):
         return "ok"
 
     dl._materialize = fake_mat
-    outcomes = {}
     import asyncio
 
     async def test_retry():
-        res = await dl._download_with_retry(fake_data, "https://vkvideo.ru/video-1_1", "best", "best", "mkv", 1, None)
+        res = await dl._download_with_retry(
+            fake_data, "https://vkvideo.ru/video-1_1", "best", "best", "mkv", 1, None
+        )
         return res
 
     res = asyncio.run(test_retry())
@@ -156,7 +172,14 @@ def test_pipeline_stale_mpd_refreshes_with_browser(monkeypatch):
 
     async def test_retry():
         return await dl._download_with_retry(
-            session, "https://vkvideo.ru/video-1_1", "best", "best", "mkv", 1, None, browser=MagicMock()
+            session,
+            "https://vkvideo.ru/video-1_1",
+            "best",
+            "best",
+            "mkv",
+            1,
+            None,
+            browser=MagicMock(),
         )
 
     res = asyncio.run(test_retry())

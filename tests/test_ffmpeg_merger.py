@@ -102,7 +102,13 @@ def test_build_command_audio_only_aac_copy_vs_reencode():
     merger, _ = _merger()
     # aac source -> copy
     cmd_copy = merger.build_command(
-        "ffmpeg", None, Path("/tmp/a.m4s"), Path("/tmp/out.m4a"), "m4a", None, {"codecs": "mp4a.40.2"}
+        "ffmpeg",
+        None,
+        Path("/tmp/a.m4s"),
+        Path("/tmp/out.m4a"),
+        "m4a",
+        None,
+        {"codecs": "mp4a.40.2"},
     )
     idx = cmd_copy.index("-c:a")
     assert cmd_copy[idx + 1] == "copy"

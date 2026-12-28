@@ -100,12 +100,10 @@ def test_download_single_file_fallback(tmp_path, monkeypatch):
     track = {"url": "https://cdn.example.com/video.mp4"}
     out = tmp_path / "out.m4s"
     # patch _download_with_progress to avoid network
-    monkeypatch.setattr(dl, "_download_with_progress", lambda u, h, o, l, c=None: 123)
+    monkeypatch.setattr(dl, "_download_with_progress", lambda u, h, o, label, c=None: 123)
     asyncio.run(dl._download_single_file(track, {}, out, "label"))
-    # should have called _download_with_progress via to_thread
-    # we patch via monkeypatch on _download_with_progress, but _download_single_file uses asyncio.to_thread
-    # so instead patch the threaded call: simpler — patch _download_with_progress and run
-    # the call already succeeded if no exception
+    # _download_single_file delegates the blocking download via asyncio.to_thread;
+    # the mocked call succeeds without network access.
 
 
 def test_download_track_resume_skips_cached_parts(tmp_path, monkeypatch):
@@ -115,9 +113,9 @@ def test_download_track_resume_skips_cached_parts(tmp_path, monkeypatch):
     out = tmp_path / "video.m4s"
     called = []
 
-    orig_download_segments = dl._download_segments
-
-    async def fake_segments(executor, segments, pending, base, media, headers, parts_dir, label, cookies=None):
+    async def fake_segments(
+        executor, segments, pending, base, media, headers, parts_dir, label, cookies=None
+    ):
         called.append(list(pending))
         # simulate successful download by creating parts
         for idx in pending:
@@ -126,13 +124,12 @@ def test_download_track_resume_skips_cached_parts(tmp_path, monkeypatch):
 
     monkeypatch.setattr(dl, "_download_segments", fake_segments)
     monkeypatch.setattr(
-        dl, "_download_resource", lambda u, h, o, l, c=None: (Path(o).write_bytes(b"init"), 4)[1]
+        dl,
+        "_download_resource",
+        lambda u, h, o, label, c=None: (Path(o).write_bytes(b"init"), 4)[1],
     )
-    # pre-create init + 2 parts as cached
-    # download_track will create parts_dir = temp_dir / .<stem>.parts, we intercept via fake_segments
-    # need to ensure pending excludes cached parts: we pre-populate after first call? Instead directly test resume logic:
-    # Create parts_dir manually and call _download_segments indirectly via download_track
-    # Simpler: test download_track full flow with mocked resource/segments
+    # download_track computes parts_dir = temp_dir / .<stem>.parts internally;
+    # fake_segments intercepts segment downloads and checks pending list.
     track["segment_template"]["initialization"] = "init.mp4"
     asyncio.run(
         dl.download_track(
@@ -141,11 +138,7 @@ def test_download_track_resume_skips_cached_parts(tmp_path, monkeypatch):
     )
     # pending should have been all 4 initially (no cache)
     assert called[0] == [0, 1, 2, 3]
-    # second run with cached parts: create init and 2 parts manually in expected parts_dir, then run again and check pending smaller
-    # parts_dir naming: .<stem>.parts where stem is output.stem[:40]
-    parts_dir = tmp_path / f".{out.stem[:40]}.parts"
-    # clean up previous rmtree in download_track — it removes parts_dir on success, so we need to test resume across separate downloads:
-    # Instead test low-level: pending filtering in download_track before calling _download_segments — we already verified via fake_segments
+    # download_track removes the temporary parts directory on success
     assert out.exists()
 
 
@@ -153,13 +146,15 @@ def test_assemble_called_after_segments(tmp_path, monkeypatch):
     dl = _dl()
     track = _track_with_segments(2)
     out = tmp_path / "out.m4s"
-    monkeypatch.setattr(dl, "_download_resource", lambda u, h, o, l, c=None: Path(o).write_bytes(b"init"))
+    monkeypatch.setattr(
+        dl, "_download_resource", lambda u, h, o, label, c=None: Path(o).write_bytes(b"init")
+    )
     monkeypatch.setattr(dl, "_download_segments", lambda *a, **kw: asyncio.sleep(0))
 
-    # need assemble to actually create file — patch to track call but still do real assemble? Keep real assemble
-    # we let download_track run its assemble after mocked segments: it needs init + parts present
-    # So mock _download_segments to create dummy parts
-    async def fake_seg(executor, segments, pending, base, media, headers, parts_dir, label, cookies=None):
+    # Let download_track run its assemble step after mocked segments: provide init + parts.
+    async def fake_seg(
+        executor, segments, pending, base, media, headers, parts_dir, label, cookies=None
+    ):
         Path(parts_dir / "00000000.init").write_bytes(b"INIT")
         for i in pending:
             Path(parts_dir / f"{i + 1:08d}.part").write_bytes(b"P")
@@ -188,7 +183,7 @@ def test_download_segments_rescue_raises_after_failures(monkeypatch, tmp_path):
     )
     parts_dir = tmp_path / "parts"
     parts_dir.mkdir()
-    # need init file? _download_segments expects parts_dir already with pending logic, but it will try to download segment via job -> fail -> dead
+    # _download_segments expects an existing parts_dir; the job below fails and is marked dead.
     import asyncio
     from concurrent.futures import ThreadPoolExecutor
 

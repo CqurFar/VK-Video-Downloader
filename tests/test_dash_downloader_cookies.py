@@ -68,8 +68,14 @@ def test_download_track_single_file_forwards_cookies(downloader, monkeypatch):
     track = {"url": "https://vkvideo.ru/file.mp4"}
     asyncio.run(
         downloader.download_track(
-            track, None, "https://vkvideo.ru/x.mpd", {},
-            Path("o"), "v", Path("."), cookies=jar,
+            track,
+            None,
+            "https://vkvideo.ru/x.mpd",
+            {},
+            Path("o"),
+            "v",
+            Path("."),
+            cookies=jar,
         )
     )
 
@@ -93,8 +99,14 @@ def test_download_track_segments_forwards_cookies(downloader, tmp_path, monkeypa
     }
     asyncio.run(
         downloader.download_track(
-            track, None, "https://vkvideo.ru/x.mpd", {},
-            tmp_path / "o", "v", tmp_path, cookies=jar,
+            track,
+            None,
+            "https://vkvideo.ru/x.mpd",
+            {},
+            tmp_path / "o",
+            "v",
+            tmp_path,
+            cookies=jar,
         )
     )
 
