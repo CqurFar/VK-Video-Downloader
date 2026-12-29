@@ -241,6 +241,41 @@ def test_close_player_window_closes_and_returns_to_parent():
     assert browser.current == "parent"
 
 
+def test_get_mpd_reuses_one_player_window_across_videos(monkeypatch):
+    helper, _ = _helper()
+    browser = FakeBrowser()
+    browser.get_cookies = lambda: []
+
+    async def fake_read_title(browser):
+        return "13_Основы глубокого обучения_28.12.2026"
+
+    async def fake_collect_mpd(browser, user_agent, referer):
+        return "https://vkvd1.okcdn.ru/x.mpd", "<MPD>"
+
+    async def fake_capture_traffic(browser):
+        return {}
+
+    monkeypatch.setattr(helper, "_read_title", fake_read_title)
+    monkeypatch.setattr(helper, "_collect_mpd", fake_collect_mpd)
+    monkeypatch.setattr(helper, "_capture_traffic", fake_capture_traffic)
+
+    asyncio.run(helper.get_mpd(browser, "https://vkvideo.ru/video_ext.php?oid=-1&id=2"))
+    asyncio.run(helper.get_mpd(browser, "https://vkvideo.ru/video_ext.php?oid=-1&id=3"))
+
+    assert sum(1 for c in browser.calls if c[0] == "open_new_window") == 1
+    assert not any(c[0] == "close_window" for c in browser.calls)
+    assert ("navigate", "player", "https://vkvideo.ru/video_ext.php?oid=-1&id=3") in browser.calls
+    assert VKMediaBrowser.PAUSE_JS in [c[1] for c in browser.calls if c[0] == "execute"]
+    assert helper._player_window == "player"
+    assert browser.current == "parent"
+
+    helper.close_player_tab(browser)
+    assert ("switch", "player") in browser.calls
+    assert ("close_window", "player") in browser.calls
+    assert helper._player_window is None
+    assert browser.current == "parent"
+
+
 def test_extract_playlist_empty_result_closes_tab_and_restores_parent():
     helper, _ = _helper()
     browser = FakeBrowser()

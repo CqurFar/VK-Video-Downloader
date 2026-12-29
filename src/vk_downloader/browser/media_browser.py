@@ -185,6 +185,26 @@ class VKMediaBrowser:
     })();
     """
 
+    # Остановка воспроизведения после захвата: окно остаётся для следующего видео
+    PAUSE_JS = """
+    (() => {
+        const stop = root => {
+            try {
+                root.querySelectorAll('video,audio').forEach(el => {
+                    try { el.pause(); } catch (e) {}
+                });
+            } catch (e) {}
+            try {
+                root.querySelectorAll('*').forEach(el => {
+                    try { if (el.shadowRoot) stop(el.shadowRoot); } catch (e) {}
+                });
+            } catch (e) {}
+        };
+        stop(document);
+        return true;
+    })();
+    """
+
     # Список ресурсов из performance API
     RESOURCES_JS = """
     return performance.getEntriesByType('resource').map(e => ({url: e.name}));
@@ -276,6 +296,7 @@ class VKMediaBrowser:
         self.own_geckodriver = False
         self._playback_started = False
         self._player_window: str | None = None
+        self._parent_window: str | None = None
 
     # Подключение к Firefox: существующая сессия или запуск geckodriver
     async def launch(self) -> FirefoxRemoteSession:
@@ -450,6 +471,8 @@ class VKMediaBrowser:
     # Основной сценарий: открыть embed, получить MPD и DASH-трафик
     async def get_mpd(self, browser: FirefoxRemoteSession, url: str) -> MediaSession:
         parent_window = self._recover_context(browser)
+        if parent_window and parent_window != self._player_window:
+            self._parent_window = parent_window
         try:
             for attempt in range(1, self.config.browser.context_attempts + 1):
                 try:
@@ -470,6 +493,9 @@ class VKMediaBrowser:
                     if self._generic_title(title):
                         title = await self._read_title(browser)
                     segment_data = await self._capture_traffic(browser)
+                    # Останавливаем воспроизведение, но окно оставляем для следующего видео
+                    with contextlib.suppress(Exception):
+                        browser.execute(self.PAUSE_JS)
                     cookies = browser.get_cookies()
                     return MediaSession(
                         url=url,
@@ -502,10 +528,12 @@ class VKMediaBrowser:
                     parent_window = self._recover_context(browser) or parent_window
                     await asyncio.sleep(attempt)
         finally:
-            # Окно плеера нужно только для захвата MPD/трафика: закрываем его
-            # сразу после захвата, чтобы видео не продолжало играть и не висело.
-            self.close_player_tab(browser)
-            self._back_to_parent(browser, player_window=None, parent_window=parent_window)
+            # Окно плеера переиспользуется для следующих видео плейлиста;
+            # закрывается один раз в конце работы (close_player_tab).
+            target = self._parent_window or parent_window
+            if target == self._player_window:
+                target = None
+            self._back_to_parent(browser, player_window=None, parent_window=target)
 
     # Переиспользование одного окна плеера между видео вместо плодения окон
     async def _open_player_tab(self, browser: FirefoxRemoteSession, url: str) -> str:
@@ -518,6 +546,14 @@ class VKMediaBrowser:
                 self._player_window = None
         created = False
         if not self._player_window:
+            # Запоминаем окно пользователя, куда вернуть контекст после закрытия
+            if not self._parent_window:
+                try:
+                    current = browser.current_window()
+                except Exception:
+                    current = None
+                if current:
+                    self._parent_window = current
             # Отдельное обычное окно: фоновая вкладка в свёрнутом/скрытом окне
             # не стартует воспроизведение и остаётся невидимой пользователю.
             cfg = self.config.browser
@@ -547,6 +583,7 @@ class VKMediaBrowser:
     # Закрытие общей вкладки плеера при завершении работы приложения
     def close_player_tab(self, browser: FirefoxRemoteSession) -> None:
         window, self._player_window = self._player_window, None
+        parent, self._parent_window = self._parent_window, None
         if not window:
             return
         try:
@@ -555,6 +592,7 @@ class VKMediaBrowser:
                 browser.close_window()
         except Exception:
             pass
+        self._back_to_parent(browser, player_window=None, parent_window=parent)
 
     # Восстановление выбранного контекста после выгрузки/закрытия вкладок
     def _recover_context(self, browser: FirefoxRemoteSession) -> str | None:
