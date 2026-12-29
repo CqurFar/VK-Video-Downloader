@@ -48,6 +48,7 @@ class Console:
         self._stages: dict[str, float] = {}
         self._status = ""
         self._frame_i = 0
+        self._footer_width = 0
         self._ticker: threading.Thread | None = None
         self._tick_on = threading.Event()
         if config.logs.save_log:
@@ -422,13 +423,16 @@ class Console:
         self._stages = {}
         self._status = ""
 
-    # Общий прогресс внизу после каждого видео
+    # Общий прогресс внизу: одна строка, обновляется на месте
     def footer(self, videos_done: int, videos_total: int) -> None:
         if not self.is_normal():
             return
-        self._always("")
-        self._always(f"{'─' * 4} PROGRESS: {videos_done:03d}/{videos_total:03d} VIDEOS " + "─" * 8)
-        self._always("")
+        line = f"{'─' * 4} PROGRESS: {videos_done:03d}/{videos_total:03d} VIDEOS " + "─" * 8
+        pad = " " * max(self._footer_width - len(line), 0)
+        sys.stdout.write("\r" + line + pad)
+        sys.stdout.flush()
+        self._footer_width = len(line)
+        self.log(line)
 
 
 # === Пример ===
