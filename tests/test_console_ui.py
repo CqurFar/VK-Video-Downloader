@@ -106,14 +106,19 @@ def test_begin_playlist_shows_progress_box_above_playlist(capsys):
     screen.feed(capsys.readouterr().out)
     lines = screen.lines()
     top = "╔" + "═" * 23 + "╗"
-    mid = "║" + "PROGRESS  00 / 13".center(23) + "║"
+    label = "║" + "PROGRESS".center(23) + "║"
+    counter = "║" + "00 / 13".center(23) + "║"
     bottom = "╚" + "═" * 23 + "╝"
     top_idx = lines.index(top)
     assert lines[top_idx] == top  # без выравнивания по центру терминала
-    assert lines[top_idx + 1] == mid
-    assert lines[top_idx + 2] == bottom
+    assert lines[top_idx + 1] == label
+    assert lines[top_idx + 2] == counter
+    assert lines[top_idx + 3] == bottom
+    status_idx = lines.index("* FireFox Connection ✓")
+    # Ровно две пустые строки между подключением и рамкой
+    assert top_idx - status_idx == 3
     playlist_idx = lines.index("Playlist: 2026_Осень_Основы глубокого обучения (13 videos)")
-    assert playlist_idx > top_idx + 2
+    assert playlist_idx > top_idx + 3
     assert lines[playlist_idx - 1] == "" and lines[playlist_idx - 2] == ""
     assert lines[playlist_idx + 1] == ""
 
@@ -172,7 +177,8 @@ def test_interactive_progress_box_stays_fixed_and_updates_in_place(capsys):
         # Рамка не уезжает вниз и не дублируется
         assert lines[box_idx] == "╔" + "═" * 23 + "╗"
         assert sum("╔" + "═" * 23 + "╗" in line for line in lines) == 1
-        assert sum(f"PROGRESS  {index:02d} / 13" in line for line in lines) == 1
+        assert sum(f"{index:02d} / 13".center(23) in line for line in lines) == 1
+        assert sum("PROGRESS".center(23) in line for line in lines) == 1
         assert any(f"[0{index}]" in line and "[DONE]" in line for line in lines)
 
     console.end_progress()
@@ -180,4 +186,5 @@ def test_interactive_progress_box_stays_fixed_and_updates_in_place(capsys):
     lines = screen.lines()
     assert lines[box_idx] == "╔" + "═" * 23 + "╗"
     assert sum("╔" + "═" * 23 + "╗" in line for line in lines) == 1
-    assert sum("PROGRESS  02 / 13" in line for line in lines) == 1
+    assert sum("02 / 13".center(23) in line for line in lines) == 1
+    assert sum("PROGRESS".center(23) in line for line in lines) == 1

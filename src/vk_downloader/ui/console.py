@@ -111,18 +111,18 @@ class Console:
     @staticmethod
     def _progress_box_lines(done: int, total: int) -> list[str]:
         inner = 23
-        label = f"PROGRESS  {done:02d} / {total:02d}"
         top = "╔" + "═" * inner + "╗"
-        middle = "║" + label.center(inner) + "║"
+        label = "║" + "PROGRESS".center(inner) + "║"
+        counter = "║" + f"{done:02d} / {total:02d}".center(inner) + "║"
         bottom = "╚" + "═" * inner + "╝"
-        return [top, middle, bottom]
+        return [top, label, counter, bottom]
 
     # Перерисовать рамку на её прежнем месте (курсор сохраняется)
     def _update_box(self) -> None:
         if not (self._interactive and self._box_active):
             return
         rows = shutil.get_terminal_size(fallback=(80, 24)).lines
-        up = self._lines_below + 2
+        up = self._lines_below + max(len(self._progress_lines) - 1, 0)
         if up >= max(rows - 1, 1):
             # Рамка уже могла уйти в скроллбэк: рисуем актуальную внизу
             self._redraw_box_at_bottom()
@@ -385,6 +385,7 @@ class Console:
         name = title or "(без названия)"
         suffix = f" ({count} videos)" if count is not None else ""
         if count is not None and self._interactive:
+            self._always("")
             self._always("")
             self._progress_lines = self._progress_box_lines(0, count)
             self._box_active = True
