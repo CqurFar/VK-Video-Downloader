@@ -521,6 +521,7 @@ class VKMediaDownloader:
                 self.console.item_status(index, outcome["title"], status)
                 if status == "DONE":
                     self.console.done_box()
+        self.console.end_progress()
         self._save_failed(list(outcomes.values()))
 
     # Общий прогресс внизу в normal-режиме после каждого видео
