@@ -209,13 +209,18 @@ def test_extract_playlist_navigates_its_tab_and_restores_parent():
         "urls": [
             "https://vkvideo.ru/video_ext.php?oid=-1&id=2",
             "https://vkvideo.ru/video_ext.php?oid=-1&id=2",
+            "https://vkvideo.ru/video_ext.php?oid=-1&id=3",
         ],
     }
 
     title, links = asyncio.run(helper.extract_playlist(browser, "https://vkvideo.ru/playlist/-1_2"))
 
     assert title == "Playlist"
-    assert links == ["https://vkvideo.ru/video_ext.php?oid=-1&id=2"]
+    # VK отдаёт новые видео первыми, качаем в обратном порядке
+    assert links == [
+        "https://vkvideo.ru/video_ext.php?oid=-1&id=3",
+        "https://vkvideo.ru/video_ext.php?oid=-1&id=2",
+    ]
     assert ("navigate", "tab", "https://vkvideo.ru/playlist/-1_2") in browser.calls
     assert ("execute_async", "tab") in browser.calls
     assert ("close_window", "tab") in browser.calls

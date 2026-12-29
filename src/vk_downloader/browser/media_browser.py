@@ -622,6 +622,8 @@ class VKMediaBrowser:
                 raise PlaylistExtractionError(
                     f"{url}: no video links found (page empty, private or requires login)"
                 )
+            # VK отдаёт плейлист от новых видео к старым: качаем от старых к новым
+            links.reverse()
             self.console.status(f"Playlist videos found: {len(links)}")
             return title, links
         finally:
