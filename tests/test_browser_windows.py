@@ -201,6 +201,39 @@ def test_capture_traffic_keeps_pressing_play_when_mpd_already_cached(monkeypatch
     assert data["audio_segment_url"].endswith("track.a.m4s")
 
 
+def test_get_mpd_reports_title_before_mpd_capture(monkeypatch):
+    cfg = Config()
+    cfg.ui.mode = "normal"
+    cfg.browser.player_start_delay = 0
+    helper = VKMediaBrowser(cfg, Console(cfg))
+    browser = FakeBrowser()
+    browser.get_cookies = lambda: []
+    events = []
+
+    async def fake_read_title(browser):
+        return "6_Основы глубокого обучения_04.12.2026"
+
+    async def fake_collect_mpd(browser, user_agent, referer):
+        events.append("mpd")
+        return "https://vkvd1.okcdn.ru/x.mpd", "<MPD>"
+
+    async def fake_capture_traffic(browser):
+        return {}
+
+    monkeypatch.setattr(helper, "_read_title", fake_read_title)
+    monkeypatch.setattr(helper, "_collect_mpd", fake_collect_mpd)
+    monkeypatch.setattr(helper, "_capture_traffic", fake_capture_traffic)
+    monkeypatch.setattr(
+        helper.console,
+        "video_title",
+        lambda title: events.append(f"title:{title}"),
+    )
+
+    asyncio.run(helper.get_mpd(browser, "https://vkvideo.ru/video_ext.php?oid=-1&id=2"))
+
+    assert events[:2] == ["title:6_Основы глубокого обучения_04.12.2026", "mpd"]
+
+
 def test_extract_playlist_navigates_its_tab_and_restores_parent():
     helper, _ = _helper()
     browser = FakeBrowser()

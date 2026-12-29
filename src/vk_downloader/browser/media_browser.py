@@ -479,6 +479,9 @@ class VKMediaBrowser:
                     await self._open_player_tab(browser, url)
                     user_agent = browser.execute("return navigator.userAgent;") or "Mozilla/5.0"
                     title = await self._read_title(browser)
+                    # Название уже известно до захвата MPD: показываем его в строке [MPD]
+                    if not self._generic_title(title):
+                        self.console.video_title(title)
                     # Свёрнутое окно => hidden-вкладка: плеер не стартует вовсе
                     if await self._hidden_tab(browser):
                         self._raise_windows()
@@ -492,6 +495,8 @@ class VKMediaBrowser:
                     # Название часто подменяется JS после гидратации плеера
                     if self._generic_title(title):
                         title = await self._read_title(browser)
+                        if not self._generic_title(title):
+                            self.console.video_title(title)
                     segment_data = await self._capture_traffic(browser)
                     # Останавливаем воспроизведение, но окно оставляем для следующего видео
                     with contextlib.suppress(Exception):
