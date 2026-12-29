@@ -1,7 +1,5 @@
 """Тесты форматирования normal-вывода консоли."""
 
-import os
-
 from vk_downloader.settings import Config
 from vk_downloader.ui.console import Console
 
@@ -41,6 +39,7 @@ class _Terminal:
         self.rows: list[list[str]] = [[]]
         self.row = 0
         self.col = 0
+        self.saved = (0, 0)
 
     def feed(self, text: str) -> None:
         i = 0
@@ -55,6 +54,12 @@ class _Terminal:
                     self.rows.append([])
                 self.col = 0
                 i += 1
+            elif text.startswith("\x1b7", i):
+                self.saved = (self.row, self.col)
+                i += 2
+            elif text.startswith("\x1b8", i):
+                self.row, self.col = self.saved
+                i += 2
             elif text.startswith("\x1b[", i):
                 j = i + 2
                 while j < len(text) and text[j].isdigit():
@@ -91,24 +96,26 @@ def test_begin_playlist_prints_blank_line_before_first_video(capsys):
     assert capsys.readouterr().out == "\nPlaylist: Playlist (2 videos)\n\n"
 
 
-def test_begin_playlist_shows_centered_progress_box_immediately(capsys, monkeypatch):
-    monkeypatch.setattr(
-        "vk_downloader.ui.console.shutil.get_terminal_size",
-        lambda fallback=(80, 24): os.terminal_size((80, 24)),
-    )
+def test_begin_playlist_shows_progress_box_above_playlist(capsys):
     console = _console()
     console._interactive = True
+    console.status_line("FireFox Connection", True)
     console.begin_playlist("2026_Осень_Основы глубокого обучения", 13)
 
     screen = _Terminal()
     screen.feed(capsys.readouterr().out)
-    lines = [line for line in screen.lines() if line]
-    assert "Playlist: 2026_Осень_Основы глубокого обучения (13 videos)" in lines
-    assert lines[-3].strip() == "╔" + "═" * 23 + "╗"
-    assert lines[-2].strip() == "║" + "00 / 13".center(23) + "║"
-    assert lines[-1].strip() == "╚" + "═" * 23 + "╝"
-    # Рамка отцентрирована по ширине терминала
-    assert lines[-2].startswith(" " * ((80 - 25) // 2))
+    lines = screen.lines()
+    top = "╔" + "═" * 23 + "╗"
+    mid = "║" + "PROGRESS  00 / 13".center(23) + "║"
+    bottom = "╚" + "═" * 23 + "╝"
+    top_idx = lines.index(top)
+    assert lines[top_idx] == top  # без выравнивания по центру терминала
+    assert lines[top_idx + 1] == mid
+    assert lines[top_idx + 2] == bottom
+    playlist_idx = lines.index("Playlist: 2026_Осень_Основы глубокого обучения (13 videos)")
+    assert playlist_idx > top_idx + 2
+    assert lines[playlist_idx - 1] == "" and lines[playlist_idx - 2] == ""
+    assert lines[playlist_idx + 1] == ""
 
 
 def test_footer_updates_progress_line_in_place(capsys):
@@ -135,53 +142,42 @@ def test_footer_overwrites_previous_progress_without_leftovers(capsys):
     assert lines == ["──── PROGRESS: 010/010 VIDEOS ────────"]
 
 
-def test_interactive_progress_box_is_visible_while_video_runs(capsys, monkeypatch):
-    monkeypatch.setattr(
-        "vk_downloader.ui.console.shutil.get_terminal_size",
-        lambda fallback=(80, 24): os.terminal_size((80, 24)),
-    )
+def test_interactive_progress_box_stays_fixed_and_updates_in_place(capsys):
     console = _console()
     console._interactive = True
     screen = _Terminal()
 
+    console.status_line("FireFox Connection", True)
     console.begin_playlist("Playlist", 13)
     screen.feed(capsys.readouterr().out)
-
-    console.begin_video(1, "1_Основы глубокого обучения_16.11.2026")
-    console.scan_start()
-    console.tick_stop()
-    screen.feed(capsys.readouterr().out)
-    assert any("00 / 13" in line for line in screen.lines())
-    assert any("[01]" in line and "[MPD]" in line for line in screen.lines())
-
-    console.loading_start(["video", "audio", "merge"])
-    console.stage_update("video", 0.5)
-    console.video_done()
-    console.footer(1, 13)
-    screen.feed(capsys.readouterr().out)
     lines = screen.lines()
-    assert any("[01]" in line and "[DONE]" in line for line in lines)
-    assert sum("01 / 13" in line for line in lines) == 1
+    box_idx = lines.index("╔" + "═" * 23 + "╗")
+    assert any("00 / 13" in line for line in lines)
 
-    # Следующее видео: рамка прогресса остаётся видимой над live-строкой
-    console.begin_video(2, "2_Основы глубокого обучения_20.11.2026")
-    console.scan_start()
-    console.tick_stop()
-    screen.feed(capsys.readouterr().out)
-    lines = screen.lines()
-    assert sum("01 / 13" in line for line in lines) == 1
-    assert any("[02]" in line and "[MPD]" in line for line in lines)
+    for index in (1, 2):
+        console.begin_video(index, f"{index}_Основы глубокого обучения_16.11.2026")
+        console.scan_start()
+        console.tick_stop()
+        screen.feed(capsys.readouterr().out)
+        lines = screen.lines()
+        assert lines[box_idx] == "╔" + "═" * 23 + "╗"
+        assert any("[0" + str(index) + "]" in line and "[MPD]" in line for line in lines)
 
-    console.video_done()
-    console.footer(2, 13)
-    screen.feed(capsys.readouterr().out)
-    lines = screen.lines()
-    assert sum("02 / 13" in line for line in lines) == 1
-    assert not any("[02]" in line and "[DONE]" not in line for line in lines)
+        console.loading_start(["video", "audio", "merge"])
+        console.stage_update("video", 0.5)
+        console.video_done()
+        console.footer(index, 13)
+        screen.feed(capsys.readouterr().out)
+        lines = screen.lines()
+        # Рамка не уезжает вниз и не дублируется
+        assert lines[box_idx] == "╔" + "═" * 23 + "╗"
+        assert sum("╔" + "═" * 23 + "╗" in line for line in lines) == 1
+        assert sum(f"PROGRESS  {index:02d} / 13" in line for line in lines) == 1
+        assert any(f"[0{index}]" in line and "[DONE]" in line for line in lines)
 
     console.end_progress()
     screen.feed(capsys.readouterr().out)
     lines = screen.lines()
-    # После завершения рамка остаётся в выводе ровно один раз
+    assert lines[box_idx] == "╔" + "═" * 23 + "╗"
     assert sum("╔" + "═" * 23 + "╗" in line for line in lines) == 1
-    assert sum("02 / 13" in line for line in lines) == 1
+    assert sum("PROGRESS  02 / 13" in line for line in lines) == 1

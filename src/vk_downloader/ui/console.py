@@ -73,8 +73,9 @@ class Console:
         self._interactive = _enable_vt()
         self._progress_lines: list[str] = []
         self._live_line: str | None = None
-        self._dyn_rendered = 0
-        self._live_rendered = False
+        self._live_active = False
+        self._box_active = False
+        self._lines_below = 0
         self._ticker: threading.Thread | None = None
         self._tick_on = threading.Event()
         if config.logs.save_log:
@@ -90,74 +91,55 @@ class Console:
     def _always(self, message: str = "", end: str = "\n") -> None:
         self.spin_stop()
         text = str(message)
-        if self._interactive and self.is_normal():
-            self._erase_dynamic()
+        if self._interactive and self.is_normal() and self._box_active:
+            if self._live_active:
+                sys.stdout.write("\r\x1b[2K")
+                self._live_active = False
             sys.stdout.write(text + end)
             sys.stdout.flush()
-            self._draw_dynamic()
+            self._lines_below += (text + end).count("\n")
         else:
             sys.stdout.write(text + end)
             sys.stdout.flush()
         self.log(message)
 
     # ------------------------------------------------------------------
-    # Динамический нижний блок: рамка прогресса + live-строка видео
+    # Закреплённая рамка прогресса сверху + live-строка текущего видео
     # ------------------------------------------------------------------
 
-    # Стереть текущий динамический блок и вернуть курсор на его первую строку
-    def _erase_dynamic(self) -> None:
-        if not self._interactive or not self._dyn_rendered:
-            return
-        up = self._dyn_rendered - 1
-        move = f"\x1b[{up}A" if up else ""
-        sys.stdout.write(f"\r{move}\x1b[0J")
-        sys.stdout.flush()
-        self._dyn_rendered = 0
-        self._live_rendered = False
-
-    # Нарисовать динамический блок: рамка сверху, live-строка под ней
-    def _draw_dynamic(self) -> None:
-        if not self._interactive:
-            return
-        lines = list(self._progress_lines)
-        if self._live_line is not None:
-            lines.append(self._live_line)
-        if not lines:
-            self._dyn_rendered = 0
-            self._live_rendered = False
-            return
-        sys.stdout.write("\n".join(lines))
-        sys.stdout.flush()
-        self._dyn_rendered = len(lines)
-        self._live_rendered = self._live_line is not None
-
-    # Перерисовать динамический блок целиком
-    def _refresh_dynamic(self) -> None:
-        self._erase_dynamic()
-        self._draw_dynamic()
-
-    # Постоянная строка над динамическим блоком (рамка остаётся внизу)
-    def _print_permanent(self, line: str) -> None:
-        if not self._interactive:
-            sys.stdout.write("\r" + line + "\n")
-            sys.stdout.flush()
-            return
-        self._erase_dynamic()
-        sys.stdout.write(line + "\n")
-        sys.stdout.flush()
-        self._draw_dynamic()
-
-    # Рамка с общим счётчиком видео, отцентрированная по ширине терминала
+    # Рамка с подписью PROGRESS и счётчиком; без отступа от левого края
     @staticmethod
     def _progress_box_lines(done: int, total: int) -> list[str]:
         inner = 23
-        counter = f"{done:02d} / {total:02d}"
+        label = f"PROGRESS  {done:02d} / {total:02d}"
         top = "╔" + "═" * inner + "╗"
-        middle = "║" + counter.center(inner) + "║"
+        middle = "║" + label.center(inner) + "║"
         bottom = "╚" + "═" * inner + "╝"
-        columns = shutil.get_terminal_size(fallback=(80, 24)).columns
-        indent = " " * max((columns - len(top)) // 2, 0)
-        return [indent + top, indent + middle, indent + bottom]
+        return [top, middle, bottom]
+
+    # Перерисовать рамку на её прежнем месте (курсор сохраняется)
+    def _update_box(self) -> None:
+        if not (self._interactive and self._box_active):
+            return
+        rows = shutil.get_terminal_size(fallback=(80, 24)).lines
+        up = self._lines_below + 2
+        if up >= max(rows - 1, 1):
+            # Рамка уже могла уйти в скроллбэк: рисуем актуальную внизу
+            self._redraw_box_at_bottom()
+            return
+        move = f"\x1b[{up}A" if up else ""
+        sys.stdout.write("\x1b7\r" + move + "\n".join(self._progress_lines) + "\x1b8")
+        sys.stdout.flush()
+
+    # Запасной вариант для длинных плейлистов: новая рамка над live-строкой
+    def _redraw_box_at_bottom(self) -> None:
+        if self._live_active:
+            sys.stdout.write("\r\x1b[2K")
+        sys.stdout.write("\n".join(self._progress_lines) + "\n")
+        self._lines_below = 1
+        if self._live_active:
+            sys.stdout.write(self._live_line or "")
+        sys.stdout.flush()
 
     # Обычный вывод: только в advanced (в normal уходит лишь в лог)
     def write(self, message: str = "") -> None:
@@ -395,20 +377,30 @@ class Console:
     def banner(self) -> None:
         self._always(BANNER)
 
-    # Начало работы над плейлистом
+    # Начало работы над плейлистом: рамка прогресса закрепляется над списком
     def begin_playlist(self, title: str, count: int | None = None) -> None:
         if not self.is_normal():
             return
         self.end_progress()
         name = title or "(без названия)"
         suffix = f" ({count} videos)" if count is not None else ""
+        if count is not None and self._interactive:
+            self._always("")
+            self._progress_lines = self._progress_box_lines(0, count)
+            self._box_active = True
+            self._lines_below = 0
+            sys.stdout.write("\n".join(self._progress_lines))
+            sys.stdout.write("\n\n\n")
+            sys.stdout.write(f"Playlist: {name}{suffix}\n\n")
+            sys.stdout.flush()
+            self._lines_below = 5
+            self.log(f"Playlist: {name}{suffix}")
+            return
         self._always("")
         self._always(f"Playlist: {name}{suffix}")
         self._always("")
         if count is not None:
             self._progress_lines = self._progress_box_lines(0, count)
-            if self._interactive:
-                self._draw_dynamic()
 
     # Начало обработки одного видео
     def begin_video(self, index: int, title: str) -> None:
@@ -475,12 +467,9 @@ class Console:
             body = f"{index}{title}  {pct:03d}% - [{self._status or 'WAIT'}]"
         if self._interactive:
             self._live_line = body
-            if self._live_rendered:
-                # live-строка — самая нижняя: перерисовываем только её
-                sys.stdout.write("\r\x1b[2K" + body)
-                sys.stdout.flush()
-            else:
-                self._refresh_dynamic()
+            sys.stdout.write("\r\x1b[2K" + body)
+            sys.stdout.flush()
+            self._live_active = True
             return
         sys.stdout.write("\r" + body + "   ")
         sys.stdout.flush()
@@ -506,7 +495,15 @@ class Console:
         self._stages = {}
         self._status = ""
         self._live_line = None
-        self._print_permanent(line)
+        if self._interactive:
+            sys.stdout.write("\r\x1b[2K" + line + "\n")
+            sys.stdout.flush()
+            self._live_active = False
+            if self._box_active:
+                self._lines_below += 1
+        else:
+            sys.stdout.write("\r" + line + "\n")
+            sys.stdout.flush()
 
     # Событие: фиксирует строку со статусом и переводит каретку
     def video_event(self, status: str, reason: str = "") -> None:
@@ -537,9 +534,17 @@ class Console:
         if not self.is_normal():
             return
         self._progress_lines = self._progress_box_lines(videos_done, videos_total)
-        self.log(f"PROGRESS: {videos_done:02d} / {videos_total:02d}")
+        self.log(f"PROGRESS {videos_done:02d} / {videos_total:02d}")
         if self._interactive:
-            self._refresh_dynamic()
+            if not self._box_active:
+                # Прямые ссылки без плейлиста: показываем рамку впервые
+                self._box_active = True
+                self._lines_below = 0
+                sys.stdout.write("\n".join(self._progress_lines) + "\n")
+                sys.stdout.flush()
+                self._lines_below = 1
+            else:
+                self._update_box()
             return
         line = f"{'─' * 4} PROGRESS: {videos_done:03d}/{videos_total:03d} VIDEOS " + "─" * 8
         pad = " " * max(self._footer_width - len(line), 0)
@@ -547,23 +552,15 @@ class Console:
         sys.stdout.flush()
         self._footer_width = len(line)
 
-    # Завершение плейлиста: зафиксировать рамку прогресса в выводе
+    # Завершение плейлиста: рамка остаётся на своём месте
     def end_progress(self) -> None:
         if not self.is_normal():
             return
+        self._progress_lines = []
         self._live_line = None
-        if self._interactive:
-            lines = list(self._progress_lines)
-            if self._dyn_rendered:
-                self._erase_dynamic()
-            if lines:
-                sys.stdout.write("\n".join(lines) + "\n")
-                sys.stdout.flush()
-            self._progress_lines = []
-            self._dyn_rendered = 0
-            self._live_rendered = False
-        else:
-            self._progress_lines = []
+        self._live_active = False
+        self._box_active = False
+        self._lines_below = 0
 
 
 # === Пример ===
