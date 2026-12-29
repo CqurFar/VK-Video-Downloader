@@ -140,6 +140,15 @@ def test_open_player_uses_visible_normal_window_and_mutes():
     assert helper.MUTE_JS in executed
 
 
+def test_mute_script_uses_native_media_setters():
+    # Подмена только JS-геттеров оставляла реальный элемент со звуком,
+    # из-за чего браузер блокировал автовоспроизведение.
+    script = VKMediaBrowser.MUTE_JS
+    assert "Object.getOwnPropertyDescriptor(proto, 'muted')" in script
+    assert "mutedDesc.set.call" in script
+    assert "volumeDesc.set.call" in script
+
+
 def test_extract_playlist_navigates_its_tab_and_restores_parent():
     helper, _ = _helper()
     browser = FakeBrowser()

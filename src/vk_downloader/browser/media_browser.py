@@ -108,6 +108,40 @@ class VKMediaBrowser:
     # Глушим все медиа-элементы, включая создаваемые плеером позже в Shadow DOM
     MUTE_JS = """
     (() => {
+        const proto = window.HTMLMediaElement && window.HTMLMediaElement.prototype;
+        if (proto && !proto.__vkDlMuted) {
+            try {
+                const mutedDesc = Object.getOwnPropertyDescriptor(proto, 'muted');
+                const volumeDesc = Object.getOwnPropertyDescriptor(proto, 'volume');
+                const origPlay = proto.play;
+                if (mutedDesc && mutedDesc.set && volumeDesc && volumeDesc.set) {
+                    const setMuted = (el, value) => mutedDesc.set.call(el, value);
+                    const setVolume = (el, value) => volumeDesc.set.call(el, value);
+                    const forceMute = el => {
+                        try { setMuted(el, true); } catch (e) {}
+                        try { setVolume(el, 0); } catch (e) {}
+                    };
+                    proto.play = function(...args) {
+                        forceMute(this);
+                        return origPlay.apply(this, args);
+                    };
+                    // Плеер VK может сам вернуть звук после play(): жёстко
+                    // фиксируем muted/volume через нативные сеттеры, иначе
+                    // подмена JS-свойств не меняет реальное состояние медиа
+                    Object.defineProperty(proto, 'muted', {
+                        configurable: true,
+                        get() { return mutedDesc.get.call(this); },
+                        set() { try { setMuted(this, true); } catch (e) {} },
+                    });
+                    Object.defineProperty(proto, 'volume', {
+                        configurable: true,
+                        get() { return volumeDesc.get.call(this); },
+                        set() { try { setVolume(this, 0); } catch (e) {} },
+                    });
+                    proto.__vkDlMuted = true;
+                }
+            } catch (e) {}
+        }
         const mute = el => {
             try {
                 if (!el) return;
@@ -115,29 +149,6 @@ class VKMediaBrowser:
                 if ('volume' in el) el.volume = 0;
             } catch (e) {}
         };
-        const proto = window.HTMLMediaElement && window.HTMLMediaElement.prototype;
-        if (proto && !proto.__vkDlMuted) {
-            try {
-                const origPlay = proto.play;
-                proto.play = function(...args) {
-                    mute(this);
-                    return origPlay.apply(this, args);
-                };
-                // Плеер VK может сам вернуть звук после play(): жёстко
-                // фиксируем muted/volume на уровне прототипа всех медиа-элементов
-                Object.defineProperty(proto, 'muted', {
-                    configurable: true,
-                    get() { return true; },
-                    set() {},
-                });
-                Object.defineProperty(proto, 'volume', {
-                    configurable: true,
-                    get() { return 0; },
-                    set() {},
-                });
-                proto.__vkDlMuted = true;
-            } catch (e) {}
-        }
         const scan = root => {
             if (!root) return;
             try { root.querySelectorAll('video,audio').forEach(mute); } catch (e) {}
