@@ -763,6 +763,8 @@ class VKMediaDownloader:
         ffmpeg = self.merger.locate()
         ffmpeg_version = self._probe_version([ffmpeg, "-version"]) if ffmpeg else None
         ffmpeg_ok = bool(ffmpeg and ffmpeg_version)
+        marionette_port = self.config.browser.marionette_port
+        marionette_ok = self.browser_helper._port_open(marionette_port)
         free_gb = self._free_ram_gb()
         free_disk = self._free_disk_gb(self.config.paths.output_dir)
         if self.console.is_normal():
@@ -770,6 +772,7 @@ class VKMediaDownloader:
             self.console.status_line("Firefox profile", profile_ok)
             self.console.status_line("geckodriver", gecko_ok)
             self.console.status_line("ffmpeg", ffmpeg_ok)
+            self.console.status_line("Marionette port", marionette_ok)
             return
         self.console.write("")
         self.console.write("Checking environment...")
@@ -789,6 +792,14 @@ class VKMediaDownloader:
             self.console.status(f"ffmpeg found: {ffmpeg}")
         else:
             self.console.status("ffmpeg not found or not runnable", ok=False)
+        if marionette_ok:
+            self.console.status(f"Marionette listening on port {marionette_port}")
+        else:
+            self.console.status(
+                f"Marionette is not listening on port {marionette_port} "
+                "(restart Firefox with -marionette or enable marionette.enabled)",
+                ok=False,
+            )
         # При малой памяти Firefox выгружает вкладки: "browsing context discarded"
         if 0 < free_gb < 4:
             self.console.status(

@@ -283,6 +283,15 @@ class VKMediaBrowser:
         if session:
             self.console.status("Successful connection")
             return session
+        marionette_port = self.config.browser.marionette_port
+        if not self._port_open(marionette_port):
+            message = (
+                f"Marionette is not listening on port {marionette_port}. "
+                "Restart Firefox with -marionette or set marionette.enabled=true "
+                "in about:config for the profile Firefox is actually running."
+            )
+            self.console.status(message, ok=False)
+            raise MarionetteDisabledError(message)
         geckodriver = self._find_geckodriver()
         self.geckodriver_process = subprocess.Popen(
             [
@@ -301,13 +310,19 @@ class VKMediaBrowser:
         self.own_geckodriver = True
         self.console.spin_start("Waiting for geckodriver")
         deadline = time.monotonic() + max(self.config.browser.connect_timeout, 5)
+        ready = False
         while time.monotonic() < deadline:
             try:
                 if requests.get(f"{endpoint}/status", timeout=2).ok:
+                    ready = True
                     break
             except Exception:
                 pass
             await asyncio.sleep(0.25)
+        if not ready:
+            self.console.spin_stop()
+            self.close_driver()
+            raise WebDriverError(f"geckodriver did not respond at {endpoint}")
         last_error = None
         for _ in range(10):
             try:
@@ -333,12 +348,29 @@ class VKMediaBrowser:
                         return session
                 last_error = exc
                 await asyncio.sleep(0.5)
+            except requests.RequestException as exc:
+                # Таймаут/обрыв при создании сессии: не ждём 10×30 секунд
+                last_error = exc
+                break
             except Exception as exc:
                 last_error = exc
                 await asyncio.sleep(0.5)
         # Без этого процесс geckodriver остаётся висеть и держит порт
+        self.console.spin_stop()
         self.close_driver()
         raise WebDriverError(f"Could not attach to Firefox: {last_error}")
+
+    # Быстрая проверка TCP-порта без ожидания HTTP-таймаута
+    @staticmethod
+    def _port_open(port: int, host: str = "127.0.0.1") -> bool:
+        import socket
+
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+                sock.settimeout(0.5)
+                return sock.connect_ex((host, port)) == 0
+        except OSError:
+            return False
 
     # Разворачивание окон Firefox: скрытая вкладка не инициализирует видео и play() висит
     @staticmethod

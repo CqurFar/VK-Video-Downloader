@@ -6,7 +6,7 @@ import pytest
 
 from vk_downloader.browser.media_browser import VKMediaBrowser
 from vk_downloader.browser.webdriver_client import FirefoxRemoteSession
-from vk_downloader.core.errors import PlaylistExtractionError
+from vk_downloader.core.errors import MarionetteDisabledError, PlaylistExtractionError
 from vk_downloader.settings import Config
 from vk_downloader.ui.console import Console
 
@@ -64,6 +64,25 @@ def _helper():
     cfg = Config()
     cfg.browser.player_start_delay = 0
     return VKMediaBrowser(cfg, Console(cfg)), cfg
+
+
+def test_launch_fails_fast_when_marionette_port_is_closed(monkeypatch):
+    helper, cfg = _helper()
+    monkeypatch.setattr(
+        FirefoxRemoteSession,
+        "from_existing",
+        classmethod(lambda cls, endpoint, preferred_id=None: None),
+    )
+    monkeypatch.setattr(VKMediaBrowser, "_port_open", staticmethod(lambda port: False))
+    started = []
+    monkeypatch.setattr(
+        "vk_downloader.browser.media_browser.subprocess.Popen",
+        lambda *args, **kwargs: started.append(args),
+    )
+
+    with pytest.raises(MarionetteDisabledError, match=str(cfg.browser.marionette_port)):
+        asyncio.run(helper.launch())
+    assert started == []
 
 
 def test_remote_open_new_tab_uses_webdriver_endpoint():
