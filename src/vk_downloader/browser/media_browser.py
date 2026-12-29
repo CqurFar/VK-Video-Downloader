@@ -76,6 +76,8 @@ class VKMediaBrowser:
                 }
             } catch (e) {}
         }
+        // Уже играет: повторный клик по Play может поставить плеер на паузу
+        if (result.playing > 0) return result;
         const words = ['смотреть', 'play', 'воспроиз', 'начать', 'запуск', 'проиг'];
         const scored = [];
         for (const btn of buttons) {
@@ -705,6 +707,18 @@ class VKMediaBrowser:
         )
         segment_data = {}
         while time.monotonic() < capture_deadline:
+            # MPD мог прийти из кэша ещё до гидратации плеера: продолжаем
+            # глушить и нажимать Play, пока идёт сбор сегментов
+            with contextlib.suppress(Exception):
+                browser.execute(self.MUTE_JS)
+            try:
+                stats = browser.execute(self.PLAYER_JS)
+                stats = stats if isinstance(stats, dict) else {}
+            except Exception:
+                stats = {}
+            if stats.get("playing") and not self._playback_started:
+                self._playback_started = True
+                self.console.status("Playback started")
             segment_data = self._extract_segment_data(self._resource_entries(browser))
             elapsed = time.monotonic() - capture_started
             both_ready = segment_data.get("video_segment_url") and segment_data.get(

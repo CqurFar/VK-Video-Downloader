@@ -165,6 +165,42 @@ def test_read_title_waits_for_real_title_after_vk_placeholder(monkeypatch):
     assert title == "6_Основы глубокого обучения_04.12.2026"
 
 
+def test_capture_traffic_keeps_pressing_play_when_mpd_already_cached(monkeypatch):
+    helper, cfg = _helper()
+    cfg.browser.traffic_capture_seconds = 0
+    browser = FakeBrowser()
+    browser.player_calls = 0
+    browser.resources = []
+
+    def execute(script, args=None):
+        browser.calls.append(("execute", script))
+        if script is VKMediaBrowser.PLAYER_JS:
+            browser.player_calls += 1
+            if browser.player_calls >= 2:
+                browser.resources = [
+                    "https://vkvd1.okcdn.ru/ondemand/track.v.m4s",
+                    "https://vkvd1.okcdn.ru/ondemand/track.a.m4s",
+                ]
+            return {"players": 1, "playing": 1 if browser.player_calls >= 2 else 0}
+        if script is VKMediaBrowser.RESOURCES_JS:
+            return [{"url": url} for url in browser.resources]
+        return {}
+
+    browser.execute = execute
+
+    async def no_sleep(_):
+        return None
+
+    monkeypatch.setattr("vk_downloader.browser.media_browser.asyncio.sleep", no_sleep)
+    data = asyncio.run(helper._capture_traffic(browser))
+
+    assert browser.player_calls >= 2
+    assert VKMediaBrowser.MUTE_JS in [c[1] for c in browser.calls if c[0] == "execute"]
+    assert helper._playback_started is True
+    assert data["video_segment_url"].endswith("track.v.m4s")
+    assert data["audio_segment_url"].endswith("track.a.m4s")
+
+
 def test_extract_playlist_navigates_its_tab_and_restores_parent():
     helper, _ = _helper()
     browser = FakeBrowser()
