@@ -309,6 +309,7 @@ class Console:
         suffix = f" ({count} videos)" if count is not None else ""
         self._always("")
         self._always(f"Playlist: {name}{suffix}")
+        self._always("")
 
     # Начало обработки одного видео
     def begin_video(self, index: int, title: str) -> None:
