@@ -149,6 +149,22 @@ def test_mute_script_uses_native_media_setters():
     assert "volumeDesc.set.call" in script
 
 
+def test_read_title_waits_for_real_title_after_vk_placeholder(monkeypatch):
+    helper, _ = _helper()
+    titles = ["ВКонтакте", "ВКонтакте", "6_Основы глубокого обучения_04.12.2026"]
+
+    class TitleBrowser:
+        def execute(self, script, args=None):
+            return titles.pop(0)
+
+    async def no_sleep(_):
+        return None
+
+    monkeypatch.setattr("vk_downloader.browser.media_browser.asyncio.sleep", no_sleep)
+    title = asyncio.run(helper._read_title(TitleBrowser()))
+    assert title == "6_Основы глубокого обучения_04.12.2026"
+
+
 def test_extract_playlist_navigates_its_tab_and_restores_parent():
     helper, _ = _helper()
     browser = FakeBrowser()

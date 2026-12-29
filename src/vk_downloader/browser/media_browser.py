@@ -644,7 +644,7 @@ class VKMediaBrowser:
         value = (title or "").strip().lower()
         if not value:
             return True
-        if value in {"vk video", "vkvideo", "video", "vk видео"}:
+        if value in {"vk", "вконтакте", "vk video", "vkvideo", "video", "vk видео"}:
             return True
         return "смотреть онлайн бесплатно" in value
 
