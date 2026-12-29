@@ -142,6 +142,20 @@ def test_extract_playlist_navigates_its_tab_and_restores_parent():
     assert browser.current == "parent"
 
 
+def test_close_player_window_closes_and_returns_to_parent():
+    helper, _ = _helper()
+    browser = FakeBrowser()
+    browser.handles.append("player")
+    helper._player_window = "player"
+
+    helper.close_player_tab(browser)
+
+    assert ("switch", "player") in browser.calls
+    assert ("close_window", "player") in browser.calls
+    assert helper._player_window is None
+    assert browser.current == "parent"
+
+
 def test_extract_playlist_empty_result_closes_tab_and_restores_parent():
     helper, _ = _helper()
     browser = FakeBrowser()

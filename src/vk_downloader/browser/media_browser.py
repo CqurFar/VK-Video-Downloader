@@ -457,6 +457,9 @@ class VKMediaBrowser:
                     parent_window = self._recover_context(browser) or parent_window
                     await asyncio.sleep(attempt)
         finally:
+            # Окно плеера нужно только для захвата MPD/трафика: закрываем его
+            # сразу после захвата, чтобы видео не продолжало играть и не висело.
+            self.close_player_tab(browser)
             self._back_to_parent(browser, player_window=None, parent_window=parent_window)
 
     # Переиспользование одного окна плеера между видео вместо плодения окон
