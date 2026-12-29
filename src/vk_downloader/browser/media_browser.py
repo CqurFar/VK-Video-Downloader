@@ -227,20 +227,29 @@ class VKMediaBrowser:
         };
         let stable = 0;
         let last = -1;
+        let ticks = 0;
+        const started = Date.now();
         const pick = sel => {
             const texts = [...document.querySelectorAll(sel)].map(el => (el.textContent || '').trim());
             return texts.find(Boolean) || '';
         };
+        const finish = () => {
+            const title = pick('[data-testid="video_playlist_side_block_title"] h1')
+                           || pick('[data-testid="breadcrumb-current"] [data-testid="breadcrumb-label"]');
+            return done({title, urls: [...found.values()]});
+        };
         const tick = () => {
             scan();
-            window.scrollTo(0, document.body.scrollHeight);
-            if (found.size === last && document.readyState === 'complete') stable++; else stable = 0;
+            try { if (document.body) window.scrollTo(0, document.body.scrollHeight); } catch (e) {}
+            if (found.size === last && document.readyState === 'complete' && ticks >= 4) stable++;
+            else stable = 0;
             last = found.size;
-            if (stable >= 4) {
-                const title = pick('[data-testid="video_playlist_side_block_title"] h1')
-                               || pick('[data-testid="breadcrumb-current"] [data-testid="breadcrumb-label"]');
-                return done({title, urls: [...found.values()]});
-            }
+            ticks++;
+            const elapsed = Date.now() - started;
+            const loaded = found.size > 0 && stable >= 4;
+            const emptyTimeout = found.size === 0 && elapsed > 20000;
+            const hardTimeout = elapsed > 110000;
+            if (loaded || emptyTimeout || hardTimeout) return finish();
             setTimeout(tick, 500);
         };
         tick();
@@ -539,18 +548,21 @@ class VKMediaBrowser:
         self, browser: FirefoxRemoteSession, url: str
     ) -> tuple[str, list[str]]:
         parent_window = browser.current_window() or (browser.window_handles() or [None])[-1]
-        try:
-            player_window = browser.open_new_tab()
-            browser.set_script_timeout(self.config.browser.playlist_script_timeout)
-            browser.navigate(url)
-        except Exception as exc:
-            self._back_to_parent(browser, None, parent_window)
-            raise PlayerNotFoundError(f"Playlist page could not be opened: {exc}") from exc
-        await asyncio.sleep(self.config.browser.player_start_delay)
-        self.console.spin_start("Extracting playlist links")
+        aux_window = None
         title, links = "", []
         try:
-            raw = browser.execute_async(self.PLAYLIST_JS)
+            try:
+                aux_window = browser.open_new_tab()
+                browser.set_script_timeout(self.config.browser.playlist_script_timeout)
+                browser.navigate(url)
+            except Exception as exc:
+                raise PlayerNotFoundError(f"Playlist page could not be opened: {exc}") from exc
+            await asyncio.sleep(self.config.browser.player_start_delay)
+            self.console.spin_start("Extracting playlist links")
+            try:
+                raw = browser.execute_async(self.PLAYLIST_JS)
+            except Exception as exc:
+                raise PlaylistExtractionError(f"{url}: extraction script failed: {exc}") from exc
             payload = raw if isinstance(raw, dict) else {}
             title = str(payload.get("title") or "").strip()
             links = list(
@@ -558,17 +570,14 @@ class VKMediaBrowser:
                     value for value in (payload.get("urls") or []) if isinstance(value, str)
                 )
             )
-        except Exception as exc:
-            self._back_to_parent(browser, player_window, parent_window)
-            raise PlaylistExtractionError(f"{url}: extraction script failed: {exc}") from exc
-        if not links:
-            self._back_to_parent(browser, player_window, parent_window)
-            raise PlaylistExtractionError(
-                f"{url}: no video links found (page empty, private or requires login)"
-            )
-        self.console.status(f"Playlist videos found: {len(links)}")
-        self._back_to_parent(browser, player_window, parent_window)
-        return title, links
+            if not links:
+                raise PlaylistExtractionError(
+                    f"{url}: no video links found (page empty, private or requires login)"
+                )
+            self.console.status(f"Playlist videos found: {len(links)}")
+            return title, links
+        finally:
+            self._back_to_parent(browser, aux_window, parent_window)
 
     # Чтение названия видео с повторными попытками
     async def _read_title(self, browser: FirefoxRemoteSession) -> str:

@@ -2,8 +2,11 @@
 
 import asyncio
 
+import pytest
+
 from vk_downloader.browser.media_browser import VKMediaBrowser
 from vk_downloader.browser.webdriver_client import FirefoxRemoteSession
+from vk_downloader.core.errors import PlaylistExtractionError
 from vk_downloader.settings import Config
 from vk_downloader.ui.console import Console
 
@@ -31,6 +34,10 @@ class FakeBrowser:
         self.calls.append(("execute", script))
         return {}
 
+    def execute_async(self, script, args=None):
+        self.calls.append(("execute_async", self.current))
+        return self.execute_async_result
+
     def navigate(self, url):
         self.calls.append(("navigate", self.current, url))
 
@@ -45,6 +52,12 @@ class FakeBrowser:
         self.handles.append("tab")
         self.current = "tab"
         return "tab"
+
+    def close_window(self):
+        self.calls.append(("close_window", self.current))
+        self.handles.remove(self.current)
+        self.current = self.handles[-1] if self.handles else None
+        return self.handles
 
 
 def _helper():
@@ -106,3 +119,36 @@ def test_open_player_uses_visible_normal_window_and_mutes():
     assert ("navigate", "player", "https://vkvideo.ru/video_ext.php") in browser.calls
     executed = [c[1] for c in browser.calls if c[0] == "execute"]
     assert helper.MUTE_JS in executed
+
+
+def test_extract_playlist_navigates_its_tab_and_restores_parent():
+    helper, _ = _helper()
+    browser = FakeBrowser()
+    browser.execute_async_result = {
+        "title": "Playlist",
+        "urls": [
+            "https://vkvideo.ru/video_ext.php?oid=-1&id=2",
+            "https://vkvideo.ru/video_ext.php?oid=-1&id=2",
+        ],
+    }
+
+    title, links = asyncio.run(helper.extract_playlist(browser, "https://vkvideo.ru/playlist/-1_2"))
+
+    assert title == "Playlist"
+    assert links == ["https://vkvideo.ru/video_ext.php?oid=-1&id=2"]
+    assert ("navigate", "tab", "https://vkvideo.ru/playlist/-1_2") in browser.calls
+    assert ("execute_async", "tab") in browser.calls
+    assert ("close_window", "tab") in browser.calls
+    assert browser.current == "parent"
+
+
+def test_extract_playlist_empty_result_closes_tab_and_restores_parent():
+    helper, _ = _helper()
+    browser = FakeBrowser()
+    browser.execute_async_result = {"title": "", "urls": []}
+
+    with pytest.raises(PlaylistExtractionError, match="no video links found"):
+        asyncio.run(helper.extract_playlist(browser, "https://vkvideo.ru/playlist/-1_2"))
+
+    assert ("close_window", "tab") in browser.calls
+    assert browser.current == "parent"
