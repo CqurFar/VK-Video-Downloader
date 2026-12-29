@@ -63,6 +63,11 @@ class BrowserConfig:
         self.traffic_capture_timeout = 40  # максимальное время сбора трафика
         self.context_attempts = 3  # повторы при потере вкладки браузера
         self.session_id = ""  # явный id WebDriver-сессии для from_existing (""=авто)
+        # Обычное (не maximized/fullscreen) окно плеера
+        self.player_window_width = 960
+        self.player_window_height = 600
+        self.player_window_x = 80
+        self.player_window_y = 80
 
 
 class DownloadConfig:

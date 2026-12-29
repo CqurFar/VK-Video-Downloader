@@ -105,6 +105,73 @@ class VKMediaBrowser:
     })();
     """
 
+    # Глушим все медиа-элементы, включая создаваемые плеером позже в Shadow DOM
+    MUTE_JS = """
+    (() => {
+        const mute = el => {
+            try {
+                if (!el) return;
+                if ('muted' in el) el.muted = true;
+                if ('volume' in el) el.volume = 0;
+            } catch (e) {}
+        };
+        const proto = window.HTMLMediaElement && window.HTMLMediaElement.prototype;
+        if (proto && !proto.__vkDlMuted) {
+            try {
+                const origPlay = proto.play;
+                proto.play = function(...args) {
+                    mute(this);
+                    return origPlay.apply(this, args);
+                };
+                // Плеер VK может сам вернуть звук после play(): жёстко
+                // фиксируем muted/volume на уровне прототипа всех медиа-элементов
+                Object.defineProperty(proto, 'muted', {
+                    configurable: true,
+                    get() { return true; },
+                    set() {},
+                });
+                Object.defineProperty(proto, 'volume', {
+                    configurable: true,
+                    get() { return 0; },
+                    set() {},
+                });
+                proto.__vkDlMuted = true;
+            } catch (e) {}
+        }
+        const scan = root => {
+            if (!root) return;
+            try { root.querySelectorAll('video,audio').forEach(mute); } catch (e) {}
+            try {
+                root.querySelectorAll('*').forEach(el => {
+                    if (el.shadowRoot) scan(el.shadowRoot);
+                });
+            } catch (e) {}
+        };
+        const muteNode = node => {
+            if (!node || node.nodeType !== 1) return;
+            try {
+                if (node.matches && node.matches('video,audio')) mute(node);
+                if (node.querySelectorAll) node.querySelectorAll('video,audio').forEach(mute);
+                if (node.shadowRoot) scan(node.shadowRoot);
+            } catch (e) {}
+        };
+        scan(document);
+        if (!window.__vkDlMuteObserver) {
+            try {
+                const obs = new MutationObserver(records => {
+                    for (const record of records) {
+                        for (const node of record.addedNodes) muteNode(node);
+                    }
+                });
+                obs.observe(document.documentElement || document, {childList: true, subtree: true});
+                window.__vkDlMuteObserver = obs;
+            } catch (e) {}
+        }
+        document.addEventListener('play', event => mute(event.target), true);
+        return true;
+    })();
+    """
+
     # Список ресурсов из performance API
     RESOURCES_JS = """
     return performance.getEntriesByType('resource').map(e => ({url: e.name}));
@@ -365,7 +432,8 @@ class VKMediaBrowser:
                 except MPDNotFoundError:
                     raise
                 except Exception as exc:
-                    self._player_window = None
+                    if self._player_window:
+                        self.close_player_tab(browser)
                     if attempt >= self.config.browser.context_attempts or not (
                         self._is_transient(exc)
                     ):
@@ -382,7 +450,7 @@ class VKMediaBrowser:
         finally:
             self._back_to_parent(browser, player_window=None, parent_window=parent_window)
 
-    # Переиспользование одной вкладки плеера между видео вместо плодения вкладок
+    # Переиспользование одного окна плеера между видео вместо плодения окон
     async def _open_player_tab(self, browser: FirefoxRemoteSession, url: str) -> str:
         reuse = self._player_window
         if reuse:
@@ -391,18 +459,33 @@ class VKMediaBrowser:
                     self._player_window = None
             except Exception:
                 self._player_window = None
+        created = False
         if not self._player_window:
-            # Фоновая вкладка в том же окне вместо нового окна: не перехватывает
-            # фокус пользователя и не разворачивается на весь экран. open_new_tab
-            # сам возвращает фокус родительской вкладке после создания.
-            self._player_window = browser.open_new_tab()
-        browser.switch_window(self._player_window)
-        browser.set_script_timeout(self.config.browser.script_timeout)
-        browser.execute(
-            "if (window.performance) { performance.setResourceTimingBufferSize(20000); performance.clearResourceTimings(); }"
-        )
-        browser.navigate(url)
-        return self._player_window
+            # Отдельное обычное окно: фоновая вкладка в свёрнутом/скрытом окне
+            # не стартует воспроизведение и остаётся невидимой пользователю.
+            cfg = self.config.browser
+            self._player_window = browser.open_new_window(
+                width=cfg.player_window_width,
+                height=cfg.player_window_height,
+                x=cfg.player_window_x,
+                y=cfg.player_window_y,
+            )
+            if not self._player_window:
+                self._player_window = browser.open_new_tab()
+            created = True
+        try:
+            browser.switch_window(self._player_window)
+            browser.set_script_timeout(self.config.browser.script_timeout)
+            browser.execute(
+                "if (window.performance) { performance.setResourceTimingBufferSize(20000); performance.clearResourceTimings(); }"
+            )
+            browser.navigate(url)
+            browser.execute(self.MUTE_JS)
+            return self._player_window
+        except Exception:
+            if created:
+                self.close_player_tab(browser)
+            raise
 
     # Закрытие общей вкладки плеера при завершении работы приложения
     def close_player_tab(self, browser: FirefoxRemoteSession) -> None:
@@ -527,6 +610,8 @@ class VKMediaBrowser:
                 if await self._hidden_tab(browser):
                     self._raise_windows()
                 try:
+                    with contextlib.suppress(Exception):
+                        browser.execute(self.MUTE_JS)
                     stats = browser.execute(self.PLAYER_JS)
                     stats = stats if isinstance(stats, dict) else {}
                 except Exception:

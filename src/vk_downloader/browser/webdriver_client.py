@@ -1,4 +1,3 @@
-import contextlib
 import logging
 import time
 
@@ -154,11 +153,17 @@ class FirefoxRemoteSession:
     def close_window(self) -> list[str]:
         return self._request("DELETE", f"/session/{self.session_id}/window") or []
 
-    # Открытие новой вкладки (в фоне, не уводя фокус с текущей)
+    # Открытие новой вкладки через WebDriver (работает и на about:* страницах)
     def open_new_tab(self) -> str:
-        parent = None
-        with contextlib.suppress(Exception):
-            parent = self.current_window()
+        try:
+            value = self._request("POST", f"/session/{self.session_id}/window/new", {"type": "tab"})
+            handle = value.get("handle") if isinstance(value, dict) else None
+            if handle:
+                self.switch_window(handle)
+                return handle
+        except Exception:
+            pass
+        # Fallback для geckodriver без поддержки /window/new
         handles_before = set(self.window_handles())
         self.execute("window.open('about:blank', '_blank');")
         deadline = time.monotonic() + 5
@@ -166,41 +171,48 @@ class FirefoxRemoteSession:
             new_handles = [h for h in self.window_handles() if h not in handles_before]
             if new_handles:
                 new_handle = new_handles[-1]
-                # Держим фокус на родительской вкладке, чтобы не перекидывать пользователя
-                if parent and parent in self.window_handles():
-                    try:
-                        self.switch_window(parent)
-                    except Exception:
-                        self.switch_window(new_handle)
-                        return new_handle
-                else:
-                    self.switch_window(new_handle)
+                self.switch_window(new_handle)
                 return new_handle
             time.sleep(0.1)
         raise WebDriverError("Firefox did not create a new tab")
 
-    # Попытка открыть отдельное окно для плеера (меньше мешает вкладкам)
-    def open_new_window(self) -> str | None:
+    # Отдельное окно плеера: создаём через WebDriver, сразу задаём обычный
+    # (не maximized/fullscreen) размер и оставляем контекст в новом окне
+    def open_new_window(
+        self,
+        width: int | None = None,
+        height: int | None = None,
+        x: int | None = None,
+        y: int | None = None,
+    ) -> str | None:
         try:
             value = self._request(
                 "POST", f"/session/{self.session_id}/window/new", {"type": "window"}
             )
             handle = value.get("handle") if isinstance(value, dict) else None
-            if handle:
-                # Сразу возвращаем фокус родителю, если он есть
-                try:
-                    # value может содержать предыдущий handle, но переключимся назад
-                    handles = self.window_handles()
-                    # новый handle уже текущий, найдём старый
-                    old = [h for h in handles if h != handle]
-                    if old:
-                        self.switch_window(old[-1])
-                except Exception:
-                    pass
-                return handle
+            if not handle:
+                return None
+            self.switch_window(handle)
+            if width is not None and height is not None:
+                self.set_window_rect(width, height, x, y)
+            return handle
         except Exception:
-            pass
-        return None
+            return None
+
+    # Размер/позиция текущего окна; width/height переводят окно в normal state
+    def set_window_rect(
+        self,
+        width: int,
+        height: int,
+        x: int | None = None,
+        y: int | None = None,
+    ) -> None:
+        data: dict[str, int] = {"width": width, "height": height}
+        if x is not None:
+            data["x"] = x
+        if y is not None:
+            data["y"] = y
+        self._request("POST", f"/session/{self.session_id}/window/rect", data)
 
     # Синхронный JS в контексте страницы
     def execute(self, script: str, args: list | None = None):
